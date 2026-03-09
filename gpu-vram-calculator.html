@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GPU 显存计算器 - LLM 量化精度选择</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+            min-height: 100vh;
+            padding: 20px;
+            color: #fff;
+        }
+        
+        .container {
+            max-width: 900px;
+            margin: 0 auto;
+        }
+        
+        h1 {
+            text-align: center;
+            margin-bottom: 10px;
+            font-size: 2em;
+            background: linear-gradient(90deg, #00d4ff, #7c3aed);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+        
+        .subtitle {
+            text-align: center;
+            color: #888;
+            margin-bottom: 30px;
+        }
+        
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            border-radius: 16px;
+            padding: 24px;
+            margin-bottom: 20px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .card h2 {
+            font-size: 1.2em;
+            margin-bottom: 16px;
+            color: #00d4ff;
+        }
+        
+        .input-group {
+            margin-bottom: 16px;
+        }
+        
+        label {
+            display: block;
+            margin-bottom: 8px;
+            color: #ccc;
+            font-size: 0.9em;
+        }
+        
+        input, select {
+            width: 100%;
+            padding: 12px;
+            border-radius: 8px;
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            background: rgba(0, 0, 0, 0.3);
+            color: #fff;
+            font-size: 1em;
+        }
+        
+        input:focus, select:focus {
+            outline: none;
+            border-color: #00d4ff;
+        }
+        
+        .row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 16px;
+        }
+        
+        .result-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 12px;
+        }
+        
+        .result-item {
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 12px;
+            padding: 16px;
+            text-align: center;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            transition: all 0.3s ease;
+        }
+        
+        .result-item:hover {
+            border-color: #00d4ff;
+            transform: translateY(-2px);
+        }
+        
+        .result-item.recommended {
+            border-color: #10b981;
+            background: rgba(16, 185, 129, 0.1);
+        }
+        
+        .result-item .precision {
+            font-size: 0.85em;
+            color: #888;
+            margin-bottom: 8px;
+        }
+        
+        .result-item .vram {
+            font-size: 1.4em;
+            font-weight: bold;
+            color: #00d4ff;
+        }
+        
+        .result-item .note {
+            font-size: 0.75em;
+            color: #666;
+            margin-top: 8px;
+        }
+        
+        .result-item.recommended .vram {
+            color: #10b981;
+        }
+        
+        .gpu-list {
+            display: grid;
+            gap: 12px;
+        }
+        
+        .gpu-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px;
+            background: rgba(0, 0, 0, 0.3);
+            border-radius: 12px;
+            border: 1px solid rgba(255, 255, 255, 0.1);
+        }
+        
+        .gpu-item.suitable {
+            border-color: #10b981;
+        }
+        
+        .gpu-item.unsuitable {
+            opacity: 0.5;
+        }
+        
+        .gpu-name {
+            font-weight: bold;
+        }
+        
+        .gpu-vram {
+            color: #888;
+            font-size: 0.9em;
+        }
+        
+        .gpu-status {
+            padding: 4px 12px;
+            border-radius: 20px;
+            font-size: 0.8em;
+            font-weight: bold;
+        }
+        
+        .gpu-status.can-run {
+            background: rgba(16, 185, 129, 0.2);
+            color: #10b981;
+        }
+        
+        .gpu-status.cant-run {
+            background: rgba(239, 68, 68, 0.2);
+            color: #ef4444;
+        }
+        
+        .formula {
+            background: rgba(0, 0, 0, 0.3);
+            padding: 16px;
+            border-radius: 8px;
+            font-family: monospace;
+            font-size: 0.9em;
+            color: #aaa;
+            line-height: 1.8;
+        }
+        
+        .formula span {
+            color: #00d4ff;
+        }
+        
+        .tips {
+            margin-top: 20px;
+            padding: 16px;
+            background: rgba(124, 58, 237, 0.1);
+            border-radius: 12px;
+            border-left: 4px solid #7c3aed;
+        }
+        
+        .tips h3 {
+            color: #7c3aed;
+            margin-bottom: 12px;
+            font-size: 1em;
+        }
+        
+        .tips ul {
+            margin-left: 20px;
+            color: #ccc;
+            font-size: 0.9em;
+            line-height: 1.8;
+        }
+        
+        @media (max-width: 600px) {
+            h1 { font-size: 1.5em; }
+            .row { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧠 GPU 显存计算器</h1>
+        <p class="subtitle">LLM 量化精度与显卡选择</p>
+        
+        <div class="card">
+            <h2>📊 模型参数输入</h2>
+            <div class="row">
+                <div class="input-group">
+                    <label>模型大小 (B = 十亿参数)</label>
+                    <select id="modelSize">
+                        <option value="1.8">1.8B (如 Phi-3, Qwen-1.8B)</option>
+                        <option value="3">3B (如 Yi-3B, ChatGLM3-3B)</option>
+                        <option value="7">7B (如 Llama-3-7B, Qwen-7B, Mistral-7B)</option>
+                        <option value="8">8B (如 Llama-3-8B, Qwen-8B)</option>
+                        <option value="14">14B (如 Qwen-14B, Yi-14B)</option>
+                        <option value="20">20B (如 Qwen-20B)</option>
+                        <option value="32">32B (如 Qwen-32B)</option>
+                        <option value="70">70B (如 Llama-3-70B, Qwen-72B)</option>
+                        <option value="405">405B (如 Llama-3.1-405B)</option>
+                        <option value="custom">自定义...</option>
+                    </select>
+                </div>
+                <div class="input-group" id="customSizeGroup" style="display: none;">
+                    <label>自定义参数 (B)</label>
+                    <input type="number" id="customSize" placeholder="输入模型大小" min="0.1" step="0.1">
+                </div>
+            </div>
+            <div class="row">
+                <div class="input-group">
+                    <label>上下文长度</label>
+                    <select id="contextLength">
+                        <option value="1">1K (基础对话)</option>
+                        <option value="4">4K (标准对话)</option>
+                        <option value="8" selected>8K (较长对话)</option>
+                        <option value="16">16K (长文本)</option>
+                        <option value="32">32K (超长文本)</option>
+                        <option value="64">64K (海量上下文)</option>
+                        <option value="128">128K (极长上下文)</option>
+                    </select>
+                </div>
+                <div class="input-group">
+                    <label>计算方式</label>
+                    <select id="calcMode">
+                        <option value="simple">简化计算 (仅模型权重)</option>
+                        <option value="full">完整计算 (含 KV Cache)</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+        
+        <div class="card">
+            <h2>💾 显存需求估算</h2>
+            <div class="result-grid" id="results">
+                <!-- 结果将通过 JS 填充 -->
+            </div>
+        </div>
+        
+        <div class="card">
+            <h2>🎮 显卡匹配</h2>
+            <div class="gpu-list" id="gpuList">
+                <!-- 显卡列表将通过 JS 填充 -->
+            </div>
+        </div>
+        
+        <div class="card">
+            <h2>📐 计算公式说明</h2>
+            <div class="formula">
+                <span>简化计算 (仅模型权重):</span><br>
+                显存 (GB) = 参数数量 (B) × 量化字节数<br><br>
+                <span>完整计算 (含 KV Cache):</span><br>
+                显存 ≈ 模型权重 + (批次大小 × 层数 × 隐藏层大小 × 4 字节 × 2)<br>
+                ≈ 模型权重 + (上下文长度 × 层数 × 隐藏层大小 × 4 字节 × 2) / 1024²
+            </div>
+        </div>
+        
+        <div class="tips">
+            <h3>💡 使用建议</h3>
+            <ul>
+                <li><strong>INT4</strong>: 最低显存，适合本地部署，性价比最高</li>
+                <li><strong>INT8</strong>: 平衡选择，精度损失小，显存适中</li>
+                <li><strong>FP16</strong>: 官方精度推荐，需要较大显存</li>
+                <li>实际显存需求还要考虑系统开销，建议预留 2-4GB 余量</li>
+                <li>多卡并行可显著提升可运行的模型规模</li>
+            </ul>
+        </div>
+    </div>
+    
+    <script>
+        // 常见消费级 GPU 显存
+        const gpus = [
+            { name: 'RTX 4060 Ti', vram: 8, type: 'consumer' },
+            { name: 'RTX 4070', vram: 12, type: 'consumer' },
+            { name: 'RTX 4070 Ti', vram: 12, type: 'consumer' },
+            { name: 'RTX 4070 Super', vram: 12, type: 'consumer' },
+            { name: 'RTX 4080', vram: 16, type: 'consumer' },
+            { name: 'RTX 4080 Super', vram: 16, type: 'consumer' },
+            { name: 'RTX 4090', vram: 24, type: 'consumer' },
+            { name: 'RTX 5090', vram: 32, type: 'consumer' },
+            { name: 'RTX A4000', vram: 16, type: 'workstation' },
+            { name: 'RTX A5000', vram: 24, type: 'workstation' },
+            { name: 'RTX A6000', vram: 48, type: 'workstation' },
+            { name: 'A100 40GB', vram: 40, type: 'datacenter' },
+            { name: 'A100 80GB', vram: 80, type: 'datacenter' },
+            { name: 'H100 80GB', vram: 80, type: 'datacenter' },
+            { name: 'L40S', vram: 48, type: 'datacenter' },
+            { name: 'L40', vram: 48, type: 'datacenter' },
+        ];
+        
+        // 量化精度与字节数对应
+        const quantizations = [
+            { name: 'FP32', bytes: 4, desc: '全精度' },
+            { name: 'FP16', bytes: 2, desc: '半精度' },
+            { name: 'BF16', bytes: 2, desc: 'Brain Float' },
+            { name: 'INT8', bytes: 1, desc: '8位整数' },
+            { name: 'INT4', bytes: 0.5, desc: '4位整数' },
+            { name: 'INT2', bytes: 0.25, desc: '2位整数' },
+        ];
+        
+        // 模型层数与隐藏层大小估算 (近似值)
+        const modelArchitectures = {
+            '1.8': { layers: 24, hidden: 2048 },
+            '3': { layers: 28, hidden: 3072 },
+            '7': { layers: 32, hidden: 4096 },
+            '8': { layers: 32, hidden: 4096 },
+            '14': { layers: 40, hidden: 5120 },
+            '20': { layers: 48, hidden: 6144 },
+            '32': { layers: 64, hidden: 7168 },
+            '70': { layers: 80, hidden: 8192 },
+            '405': { layers: 126, hidden: 16384 },
+        };
+        
+        function getModelParams() {
+            let size = document.getElementById('modelSize').value;
+            if (size === 'custom') {
+                size = parseFloat(document.getElementById('customSize').value) || 7;
+            }
+            return parseFloat(size);
+        }
+        
+        function getArchitecture(params) {
+            // 找到最接近的架构
+            const sizes = Object.keys(modelArchitectures).map(parseFloat);
+            const closest = sizes.reduce((prev, curr) => 
+                Math.abs(curr - params) < Math.abs(prev - params) ? curr : prev
+            );
+            return modelArchitectures[closest] || { layers: 32, hidden: 4096 };
+        }
+        
+        function calculateVRAM(params, precisionBytes, contextLength, fullCalc) {
+            // 模型权重
+            const modelWeight = params * precisionBytes;
+            
+            if (!fullCalc) {
+                return modelWeight;
+            }
+            
+            // KV Cache 估算
+            const arch = getArchitecture(params);
+            // KV Cache 约等于: 2 * layers * hidden_size * context_length * 2(bytes for fp16)
+            const kvCache = (2 * arch.layers * arch.hidden * contextLength * 2) / (1024 * 1024 * 1024);
+            
+            // 激活值和其他开销 (约 20%)
+            const overhead = (modelWeight + kvCache) * 0.2;
+            
+            return modelWeight + kvCache + overhead;
+        }
+        
+        function formatVRAM(gb) {
+            if (gb >= 1) {
+                return gb.toFixed(1) + ' GB';
+            } else {
+                return (gb * 1024).toFixed(0) + ' MB';
+            }
+        }
+        
+        function renderResults() {
+            const params = getModelParams();
+            const contextLength = parseInt(document.getElementById('contextLength').value);
+            const fullCalc = document.getElementById('calcMode').value === 'full';
+            
+            const resultsDiv = document.getElementById('results');
+            resultsDiv.innerHTML = '';
+            
+            // 过滤掉 FP32 (太大，通常不实际)
+            const practicalQuants = quantizations.slice(1);
+            
+            practicalQuants.forEach(q => {
+                const vram = calculateVRAM(params, q.bytes, contextLength, fullCalc);
+                const isRecommended = q.name === 'INT8' || q.name === 'INT4';
+                
+                const item = document.createElement('div');
+                item.className = `result-item ${isRecommended ? 'recommended' : ''}`;
+                item.innerHTML = `
+                    <div class="precision">${q.name} (${q.desc})</div>
+                    <div class="vram">${formatVRAM(vram)}</div>
+                    <div class="note">${q.bytes} 字节/参数</div>
+                `;
+                resultsDiv.appendChild(item);
+            });
+            
+            renderGPUList(params, contextLength, fullCalc);
+        }
+        
+        function renderGPUList(params, contextLength, fullCalc) {
+            const gpuListDiv = document.getElementById('gpuList');
+            gpuListDiv.innerHTML = '';
+            
+            // 使用 INT8 作为推荐量化级别来计算
+            const requiredVRAM = calculateVRAM(params, 1, contextLength, fullCalc);
+            const margin = 4; // 预留系统开销
+            
+            gpus.forEach(gpu => {
+                const usableVRAM = gpu.vram - margin;
+                const canRun = usableVRAM >= requiredVRAM;
+                
+                const item = document.createElement('div');
+                item.className = `gpu-item ${canRun ? 'suitable' : 'unsuitable'}`;
+                item.innerHTML = `
+                    <div>
+                        <div class="gpu-name">${gpu.name}</div>
+                        <div class="gpu-vram">${gpu.vram}GB 显存</div>
+                    </div>
+                    <div class="gpu-status ${canRun ? 'can-run' : 'cant-run'}">
+                        ${canRun ? '✅ 可以运行' : '❌ 显存不足'}
+                    </div>
+                `;
+                gpuListDiv.appendChild(item);
+            });
+        }
+        
+        // 事件监听
+        document.getElementById('modelSize').addEventListener('change', function() {
+            document.getElementById('customSizeGroup').style.display = 
+                this.value === 'custom' ? 'block' : 'none';
+            renderResults();
+        });
+        
+        document.getElementById('customSize').addEventListener('input', renderResults);
+        document.getElementById('contextLength').addEventListener('change', renderResults);
+        document.getElementById('calcMode').addEventListener('change', renderResults);
+        
+        // 初始化
+        renderResults();
+    </script>
+</body>
+</html>
